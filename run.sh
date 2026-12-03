@@ -5,9 +5,9 @@ mkdir -p build
 cd build
 rm -rf *
 
-# 运行 CMake 和 Ninja 构建
+# 运行 CMake 和 Ninja 构建（实际优化等级由 CMAKE_BUILD_TYPE 决定，默认 Debug）
 cmake -G Ninja ..
-cmake --build . --target all --config Release -- -j 16
+cmake --build . --target all -- -j 16
 
 # 获取当前工程所在的盘符
 drive_letter=$(pwd | cut -d'/' -f2 | tr '[:lower:]' '[:upper:]')
@@ -53,5 +53,6 @@ file "$bin_file"
 echo "HEX file size:"
 arm-none-eabi-size "$hex_file"
 
-# 烧录
-# openocd -f interface/cmsis-dap.cfg -f target/stm32f4x.cfg -c "program $hex_file verify reset exit"
+# 烧录（探针是 ST-Link；adapter speed/reset_config 与根目录 flash 文件保持一致，
+# 是之前排查连接稳定性加的。用 hex 不用带地址，hex 自带）
+# openocd -f interface/stlink.cfg -f target/stm32f4x.cfg -c "adapter speed 1000" -c "reset_config connect_assert_srst" -c "program $hex_file verify reset exit"

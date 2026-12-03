@@ -1,8 +1,8 @@
 #include "stm32f4_bsp.h"
 #include "bsp_gpio.h"
 // #include "bsp_systick.h"  ← FIX-05: SysTick 由 FreeRTOS 独占，从公共接口移除
-#include "bsp_usart.h"
 #include "bsp_spi.h"
+#include "bsp_usart.h"
 #include "misc.h"
 
 /**

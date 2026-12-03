@@ -2,7 +2,7 @@
  ******************************************************************************
  * @file    bsp_spi.c
  * @author  Pan
- * @version V3.0
+ * @version V3.1
  * @date    2026-08-16
  * @brief   SPI驱动（74HC165键盘扫描）
  ******************************************************************************
@@ -18,6 +18,9 @@
  *       3) bsp_isr_map.h / stm32f4xx_it.c 加 ISR 路由
  *       同时删除旧的方向校验死代码（SPI_Direction_2Lines_FullDuplex==0，
  *       (x&0)!=0 恒 false，4 处检查永不触发）。
+ * V3.1: CPOL/CPHA 进描述符，每路 SPI 各用自己的时钟模式（器件属性，不能全局共用）。
+ *       74HC165 要模式0，WS2812 要模式1：模式0 下每帧第一个码元不是标准位宽，
+ *       链上第一颗灯整帧放行（LED1 不亮、后面的灯整体错一颗）。
  ******************************************************************************
  */
 
@@ -43,6 +46,8 @@ typedef struct
     spi_clk_cmd_fn base_clk_cmd; /* SPI 时钟使能函数（APB1 或 APB2） */
     uint32_t base_clk;           /* SPI 时钟外设号 */
     uint16_t prescaler;          /* 波特率分频（相对 PCLK） */
+    uint16_t cpol;               /* 时钟空闲电平：SPI_CPOL_Low / High */
+    uint16_t cpha;               /* 采样沿：SPI_CPHA_1Edge / 2Edge，随器件协议定（见各描述符） */
 
     uint32_t gpio_clk;     /* SCK/MISO/MOSI/CS 的 GPIO 时钟外设号（合并） */
     spi_pin_t sck;         /* SCK 引脚（AF） */
@@ -72,6 +77,11 @@ static const spi_hw_config_t s_spi_cfg[SPI_ID_MAX] = {
             .base_clk_cmd = KEY_SCAN_SPI_CLK_INIT,
             .base_clk = KEY_SCAN_SPI_CLK,
             .prescaler = SPI_BaudRatePrescaler_2, /* 时钟=42MHz/2=21MHz */
+            /* 模式0：74HC165 在 CLK 上升沿移位，主机要在同一个上升沿采到"移位前"
+             * 的旧值（1Edge）。改成 2Edge 采到的是移位后的新值：每字节左移一位、
+             * 末位变成悬空的 SER —— 键盘扫描数据整体错位 */
+            .cpol = SPI_CPOL_Low,
+            .cpha = SPI_CPHA_1Edge,
             .gpio_clk = KEY_SCAN_SPI_SCK_GPIO_CLK | KEY_SCAN_SPI_MISO_GPIO_CLK | KEY_SCAN_SPI_MOSI_GPIO_CLK |
                         KEY_SCAN_CS_GPIO_CLK,
             .sck = {KEY_SCAN_SPI_SCK_GPIO_PORT, KEY_SCAN_SPI_SCK_GPIO_PIN, KEY_SCAN_SPI_SCK_PINSOURCE,
@@ -102,6 +112,16 @@ static const spi_hw_config_t s_spi_cfg[SPI_ID_MAX] = {
             /* 42MHz/16=2.625MHz，4 SPI bit 编码 1 个 WS2812 bit：
              * 1码=0b1100（高762ns>580）、0码=0b1000（高381ns<470），每灯12字节 */
             .prescaler = SPI_BaudRatePrescaler_16,
+            /* 模式1（2Edge）：WS2812 只认 MOSI 的高电平宽度。模式0（1Edge）下 MOSI 的
+             * 第一位在写 DR 时就输出了，早于第一个时钟沿，所以每帧第一个码元的宽度不是
+             * 一个标准 SPI 位（其余码元都是）。链上只有第一颗灯吃这份原始波形（后面的灯吃
+             * 前一颗 DO 整形过的数据），所以只有它出错 —— 上板 A/B 实测：1Edge 时 LED1
+             * 自己一位不留（不亮），下游收到的流前面多出一个 '0' 码，于是后面每颗灯显示的
+             * 都是前一颗的数据、最后一个槽被挤出链尾；换 2Edge 全链正常。2Edge 下 MOSI 只在
+             * 时钟沿翻转，首个码元和其余码元一样宽。灯珠内部为何这样反应，手册没写，
+             * 别按"第一位判错、灯应该偏色"去推 */
+            .cpol = SPI_CPOL_Low,
+            .cpha = SPI_CPHA_2Edge,
             .gpio_clk = WS2812_LED_SPI_SCK_GPIO_CLK | WS2812_LED_SPI_MISO_GPIO_CLK | WS2812_LED_SPI_MOSI_GPIO_CLK |
                         WS2812_LED_CS_GPIO_CLK,
             .sck = {WS2812_LED_SPI_SCK_GPIO_PORT, WS2812_LED_SPI_SCK_GPIO_PIN, WS2812_LED_SPI_SCK_PINSOURCE,
@@ -204,7 +224,7 @@ static void spi_gpio_config(const spi_hw_config_t *cfg)
 
 /**
  * @brief  SPI基础配置（所有 ID 共享一条路径）
- * @note   双线全双工、主模式、8位、模式0、MSB；只有分频随设备配置
+ * @note   双线全双工、主模式、8位、MSB；时钟模式（CPOL/CPHA）和分频随设备配置
  * @param  cfg: 该设备的硬件配置
  */
 static void spi_base_config(const spi_hw_config_t *cfg)
@@ -217,8 +237,8 @@ static void spi_base_config(const spi_hw_config_t *cfg)
     SPI_InitStructure.SPI_Direction = SPI_Direction_2Lines_FullDuplex;
     SPI_InitStructure.SPI_Mode = SPI_Mode_Master;
     SPI_InitStructure.SPI_DataSize = SPI_DataSize_8b;
-    SPI_InitStructure.SPI_CPOL = SPI_CPOL_Low;
-    SPI_InitStructure.SPI_CPHA = SPI_CPHA_1Edge;
+    SPI_InitStructure.SPI_CPOL = cfg->cpol;
+    SPI_InitStructure.SPI_CPHA = cfg->cpha;
     SPI_InitStructure.SPI_NSS = SPI_NSS_Soft;
     SPI_InitStructure.SPI_BaudRatePrescaler = cfg->prescaler;
     SPI_InitStructure.SPI_FirstBit = SPI_FirstBit_MSB;

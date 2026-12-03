@@ -36,7 +36,7 @@ int32_t AppTaskCreate(void)
     /* 调度器未启动，无需 taskENTER_CRITICAL（且 xTaskCreate 内部会分配内存，
        长时间屏蔽中断会增加延迟），直接创建即可 */
 
-    /* ①创建按键扫描任务（高优先级，10ms周期） */
+    /* ①创建按键扫描任务（高优先级，1ms周期） */
     xReturn = xTaskCreate((TaskFunction_t)Key_Scan_Task, (const char*)"Key_Scan_Task", (uint16_t)256, (void*)NULL,
                           (UBaseType_t)KEY_SCAN_TASK_PRI, (TaskHandle_t*)NULL);
     if (pdPASS != xReturn)

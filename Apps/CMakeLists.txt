@@ -14,8 +14,10 @@ cmake_minimum_required(VERSION 3.22)
 set(App_Task_Src
     ${CMAKE_SOURCE_DIR}/Apps/app_init.c                 # 应用初始化（创建 FreeRTOS 任务）
     ${CMAKE_SOURCE_DIR}/Apps/led_status_app/led_status_app.c    # LED 状态任务
-    ${CMAKE_SOURCE_DIR}/Apps/key_scan_app/key_scan_app.c        # 按键扫描任务
+    ${CMAKE_SOURCE_DIR}/Apps/key_scan_app/key_scan_app.c        # 按键扫描任务（1kHz，消抖后发布按键状态）
+    ${CMAKE_SOURCE_DIR}/Apps/key_scan_app/key_state.c            # 按键状态位图（扫描任务发布，各业务方读取）
     ${CMAKE_SOURCE_DIR}/Apps/led_rgb_display_app/led_rgb_display_app.c   # RGB 灯效任务
+    ${CMAKE_SOURCE_DIR}/Apps/led_effect/led_effect.c    # 灯效引擎（纯帧生成器，无 RTOS/BSP 依赖）
 )
 
 # =====================================================================
@@ -41,8 +43,9 @@ target_include_directories(app_task_interface INTERFACE
     ${CMAKE_SOURCE_DIR}/Apps                     # app_init.h 等公共头文件
     ${CMAKE_SOURCE_DIR}/Apps/common              # app_common_def.h（任务优先级等公共配置）
     ${CMAKE_SOURCE_DIR}/Apps/led_status_app       # LED 任务头文件
-    ${CMAKE_SOURCE_DIR}/Apps/key_scan_app         # 按键扫描任务头文件
+    ${CMAKE_SOURCE_DIR}/Apps/key_scan_app         # 按键扫描任务头文件（含 key_state.h 按键状态位图）
     ${CMAKE_SOURCE_DIR}/Apps/led_rgb_display_app     # RGB 灯效任务头文件
+    ${CMAKE_SOURCE_DIR}/Apps/led_effect           # 灯效引擎（led_effect.h + 硬件拓扑表 layout）
 )
 
 add_library(app_task_lib STATIC)

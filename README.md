@@ -23,14 +23,19 @@ wuyue_heng/
 ├── Bsp/                            # BSP层（依赖倒置架构核心）
 │   ├── CMakeLists.txt
 │   ├── bsp_interface.c/h           # 平台工厂（宏选描述符）+ 平台无关调度 + Bsp_Init()
-│   ├── common/                     # 平台无关接口（led/usart/systick/spi_ops_t）
+│   ├── common/                     # 平台无关接口（gpio/usart/spi_ops_t + bsp_lock_t）
 │   └── stm32f4/                    # STM32F4平台实现
 │       ├── stm32f4_bsp.c/h         # 聚合所有驱动实例 + platform_init
-│       ├── stm32f4xx_it.c/h        # 中断处理函数
-│       ├── led/bsp_debug_led.c
-│       ├── usart/bsp_usart.c
-│       ├── systick/bsp_systick.c
-│       └── spi/bsp_spi.c           # （未完成）
+│       ├── isr/stm32f4xx_it.c/h    # 中断路由（OBJECT 库 Bsp_ISR，编译隔离）
+│       ├── gpio/ bsp_gpio.c        # GPIO 驱动
+│       ├── usart/ bsp_usart.c      # USART 驱动
+│       ├── spi/ bsp_spi.c          # SPI 驱动（DMA + sync 注入 + 描述符配置表）
+│       └── systick/ bsp_systick.c  # [DEPRECATED] FreeRTOS 独占 SysTick
+│
+├── Component/                      # 器件协议抽象层（RTOS 无关）
+│   ├── led/                        # GPIO 直控 LED（active_low 映射）
+│   ├── 74hc165/                    # 74HC165 按键矩阵（PL+CE+SPI DMA）
+│   └── ws2812_led/                 # WS2812B RGB（SPI 4bit 编码，纯写器件）
 │
 ├── Drivers/                        # STM32 SPL 标准外设库
 │   └── STM32F4_SPL/
@@ -44,7 +49,11 @@ wuyue_heng/
 │
 ├── Apps/                           # 应用层（FreeRTOS 任务）
 │   ├── app_init.c/h                # 任务创建
-│   └── led_status_app/             # LED 状态任务
+│   ├── common/                     # 任务优先级集中定义 + FreeRTOS 应用钩子
+│   ├── led_status_app/             # LED 状态任务
+│   ├── key_scan_app/               # 按键扫描任务（1kHz + key_state 位图）
+│   ├── led_rgb_display_app/        # RGB 灯效任务（20ms 刷新）
+│   └── led_effect/                 # 灯效引擎（纯帧生成器 + 硬件拓扑表）
 │
 ├── Core/                           # 核心文件（平台无关）
 │   ├── src/
@@ -59,8 +68,7 @@ wuyue_heng/
 │   └── knowledge/                  # 通用知识文档（C/C++ 对照、链接机制）
 │
 └── .claude/                        # AI 辅助开发配置
-    ├── MEMORY.md                   # 跨会话记忆
-    ├── cmake-linking-knowledge.md  # CMake 链接机制详解
+    ├── memory/                     # 项目记忆（project-status + reference 文档）
     └── commands/                   # 自定义 slash command
 ```
 
@@ -89,6 +97,8 @@ Bsp_Interface (OBJECT)           ← 编译 bsp_interface.c（编译隔离：看
         ↑ $<TARGET_OBJECTS:...>
 Bsp_Driver (STATIC)              ← 包含 Bsp_Interface .o + stm32f4 平台驱动
         ↑                            PUBLIC Bsp_Interface, PRIVATE StdPeriph_Driver
+component_lib (STATIC)           ← 器件协议层（74HC165/WS2812），不依赖 FreeRTOS
+        ↑
 app_task_lib (STATIC)            ← Apps 层，看不到 STM32 头文件
 ```
 
@@ -103,7 +113,16 @@ app_task_lib (STATIC)            ← Apps 层，看不到 STM32 头文件
 
 | 外设 | 状态 |
 |------|------|
-| GPIO/LED | 已完成 |
-| USART | 已完成 |
-| SYSTICK | 已完成 |
-| SPI | 未完成 |
+| GPIO | 已完成 |
+| USART | 已完成（协议级 RX 待蓝牙/指纹时实现） |
+| SPI | 已完成（DMA + 同步注入，时钟模式/分频/引脚进描述符） |
+| SysTick | 已移出公共接口（FreeRTOS 独占，待 TIM 替代） |
+| USB | 未开始（下一任务：HID 键盘） |
+
+## 器件协议层状态（Component）
+
+| 器件 | 状态 |
+|------|------|
+| LED（GPIO 直控） | 已完成 |
+| 74HC165 按键矩阵 | 已上板验证（1kHz 扫描 + 5ms 逐键消抖） |
+| WS2812B RGB 级联 | 已上板验证（SPI 模式1，18 颗，五模式灯效） |

@@ -25,7 +25,7 @@ wuyue_heng/
 │   └── ws2812_led/            WS2812B可寻址RGB灯（SPI 4bit编码，纯写器件）
 ├── Drivers/                ← STM32 SPL标准外设库
 ├── FreeRTOS/               ← FreeRTOS内核
-├── Apps/                   ← 应用层（LED任务、按键扫描任务、RGB灯效任务）
+├── Apps/                   ← 应用层（LED任务、按键扫描任务、RGB灯效任务、灯效引擎）
 ├── Core/src/               ← main.c, syscalls.c, sysmem.c（平台无关）
 └── doc/
     ├── project/                ← 项目文档（评审/修复计划/调试记录/硬件待办）
@@ -100,6 +100,7 @@ app_task_lib (STATIC)            ← 链接 Bsp_Driver + component_lib + FreeRTO
 - 外设驱动接口定义在 Bsp/common/*_interface.h，实现在 Bsp/stm32f4/*/
 - 器件协议定义在 Component/*/\*.h，组合 BSP 接口实现器件级操作
 - **SPI 引脚可选**：`spi_hw_config_t` 的引脚字段填 `SPI_GPIO_PORT_INVALID`（0）表示该引脚不用（如 WS2812 只用 MOSI），gpio_config 逐引脚守卫跳过配置、引脚释放另用；无 CS 的器件 cs_control 为空操作。哨兵只用于 PORT 指针字段，CLK 掩码字段照实填
+- **SPI 时钟模式是器件属性，进描述符逐路配置**：`spi_hw_config_t` 的 `cpol`/`cpha` 每路各填各的，`spi_base_config` 只读不写死。74HC165 用模式0（CLK 上升沿移位，主机在同一个沿采移位前的旧值）；WS2812 用模式1（`SPI_CPHA_2Edge`）——模式0 下 MOSI 首位早于首个时钟沿输出，每帧第一个码元不是标准位宽，只有吃原始波形的第一颗灯出错（LED1 整帧放行、自己不亮，后面的灯整体错一颗，2026-12-03 上板 A/B 确认）
 - **Component 器件统一"预填描述符"构造**：调用方用 C99 指定初始化器预填器件 struct（字段自文档、无参数错位），`xxx_init(dev)` 只做必填字段校验 + 硬件初始化，不再收长参数列表。参考 74hc165.h/led.h 的契约注释。器件出现运行时状态时升级为独立 cfg 结构体 + `init(dev, &cfg)`
 - **事务互斥**：多字节/多步器件事务（如 hc165 的 PL+CS+DMA）用 `bsp_lock_t`（Bsp/common）注入保护，Apps 创建锁对象并注入；共享同一总线/器件的多个消费者必须注入**同一个** bsp_lock_t 实例（拓扑决策在组合根）。单次 GPIO 写的简单器件（LED）不需要锁
 - g_board_hw_bsp_ 是全局单例，Apps 通过它访问所有硬件
